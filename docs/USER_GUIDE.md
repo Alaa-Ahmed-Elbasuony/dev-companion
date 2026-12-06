@@ -31,6 +31,15 @@ A recording belongs to one **tab** and one **origin**. Other tabs on the same si
 
 You can also start or stop recording from the **Dev Companion** panel in DevTools ("Record this tab"), or stop it from the explorer header.
 
+### Auto-record (optional)
+
+To record while you browse, without clicking Record in each tab, open **Settings → Auto-record** and turn on **Record automatically while I browse**:
+
+- **Only these sites**: list the sites, one per line. `example.com` covers example.com and all of its subdomains (`*.example.com` means the same); `http://localhost:3000` covers exactly that origin, port included.
+- **All sites (except excluded ones)**: every http(s) page is recorded. This includes mail, banking and other accounts, so list what must never be recorded under **Never record**. Redaction rules still apply before anything is stored.
+
+**Save auto-record** asks Chrome for access to those sites. Auto-record then starts on pages loaded from that moment; reload tabs that were already open. Each tab and origin gets its own session (labelled `· auto`), recorded from the page's first request. Stopping a tab from the popup keeps auto-record off that tab until you start it again or close the tab. Turning auto-record off, or removing a site, stops the sessions it started; recordings you started yourself are not touched.
+
 ## 4. Inspect an API request
 
 Click **Open debugging workspace** in the popup (it opens the current session), or use the **Dev Companion** DevTools panel.

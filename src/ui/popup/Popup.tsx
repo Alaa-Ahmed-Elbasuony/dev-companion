@@ -226,6 +226,7 @@ export function Popup() {
               <p className="muted small">
                 Since {new Date(recording.startedAt).toLocaleTimeString()}. Recording continues while this
                 popup is closed.
+                {recording.auto ? ' Started by auto-record; stopping keeps it off this tab.' : ''}
                 {recording.paused ? ' Paused: nothing is captured until you resume.' : ''}
               </p>
               <div className="button-row">

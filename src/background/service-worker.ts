@@ -8,6 +8,7 @@ import type {
   TabStateResponse,
   WorkerRequest,
 } from '../shared/messages';
+import { autoRecordMatches } from '../shared/auto-record';
 import { captureConfigFrom, normalizeSettings } from '../shared/settings';
 import {
   SIMULATION_RULES_KEY,
@@ -184,10 +185,11 @@ async function handle(message: WorkerRequest, sender: chrome.runtime.MessageSend
     case 'capture-batch': {
       const tabId = sender.tab?.id;
       if (tabId === undefined || sender.frameId !== 0) return { ok: false };
+      const senderOrigin = sender.origin ?? originOf(sender.url ?? '');
+      // The first batch can arrive before the page asked for its config: start auto-record here too.
+      await maybeAutoRecord(controller, tabId, sender.url);
       const ingestor = await getIngestor();
-      const result = await serial(() =>
-        ingestor.ingestBatch(tabId, sender.origin ?? originOf(sender.url ?? ''), message.events),
-      );
+      const result = await serial(() => ingestor.ingestBatch(tabId, senderOrigin, message.events));
       if (result.sawHello) {
         const rec = await controller.get(tabId);
         await controller.setBadge(tabId, !!rec, rec?.paused);
@@ -202,6 +204,7 @@ async function handle(message: WorkerRequest, sender: chrome.runtime.MessageSend
     case 'page-config-request': {
       const tabId = sender.tab?.id;
       const settings = await getSettings();
+      if (tabId !== undefined && sender.frameId === 0) await maybeAutoRecord(controller, tabId, sender.url);
       const rec = tabId === undefined ? null : await controller.get(tabId);
       const origin = sender.origin ?? originOf(sender.url ?? '');
       const recording = !!rec && rec.origin === origin && sender.frameId === 0 && !rec.paused;
@@ -233,6 +236,7 @@ async function handle(message: WorkerRequest, sender: chrome.runtime.MessageSend
       );
     case 'stop-recording': {
       const rec = await controller.get(message.tabId);
+      if (rec) await keepAutoRecordOff(controller, rec.tabId, rec.origin);
       if (rec?.advanced) await (await getAdvancedCapture()).disable(message.tabId, 'Recording stopped');
       await serial(() => controller.stop(message.tabId));
       return { ok: true };
@@ -244,6 +248,7 @@ async function handle(message: WorkerRequest, sender: chrome.runtime.MessageSend
         return { ok: true };
       }
       const rec = await controller.get(tabId);
+      if (rec) await keepAutoRecordOff(controller, rec.tabId, rec.origin);
       if (rec?.advanced) await (await getAdvancedCapture()).disable(tabId, 'Session closed');
       await serial(() => controller.stop(tabId, 'Session closed'));
       return { ok: true };
@@ -317,6 +322,19 @@ async function handle(message: WorkerRequest, sender: chrome.runtime.MessageSend
   return { ok: false, reason: 'unknown-message' };
 }
 
+/** Starts auto-record for the tab's page when it covers the page and the tab does not record it yet. */
+async function maybeAutoRecord(controller: RecordingController, tabId: number, url: string | undefined) {
+  if (!url || !autoRecordMatches((await getSettings()).autoRecord, url)) return;
+  if ((await controller.get(tabId))?.origin === originOf(url)) return;
+  await serial(() => controller.ensureAuto(tabId, url));
+}
+
+/** A recording the user ended by hand must not be restarted by auto-record on the next page load. */
+async function keepAutoRecordOff(controller: RecordingController, tabId: number, origin: string) {
+  if (autoRecordMatches((await getSettings()).autoRecord, origin))
+    await controller.setAutoOptOut(tabId, true);
+}
+
 async function simulationStatus(tabId?: number): Promise<SimulationStateResponse> {
   // Read from storage, not the caches: an extension page may ask right after it
   // saved the allowlist, before storage.onChanged has reached the worker.
@@ -362,6 +380,10 @@ chrome.runtime.onMessage.addListener((message: WorkerRequest, sender, sendRespon
 
 // If the popup closes while Chrome shows the permission prompt, finish the start here.
 chrome.permissions.onAdded.addListener((permissions) => {
+  // Auto-record registers only where host access was granted.
+  void getController()
+    .then((c) => serial(() => c.syncRegistration()))
+    .catch(() => undefined);
   void (async () => {
     const data = await chrome.storage.session.get(PENDING_START_KEY);
     const pending = data[PENDING_START_KEY] as { tabId: number; url: string; at: number } | undefined;
@@ -379,11 +401,18 @@ chrome.permissions.onAdded.addListener((permissions) => {
   })();
 });
 
+chrome.permissions.onRemoved.addListener(() => {
+  void getController()
+    .then((c) => serial(() => c.syncRegistration()))
+    .catch(() => undefined);
+});
+
 chrome.tabs.onRemoved.addListener((tabId) => {
   void forgetSimulationSent(tabId).catch(() => undefined);
   void (async () => {
     const controller = await getController();
     await serial(() => controller.stop(tabId, 'Tab closed'));
+    await controller.setAutoOptOut(tabId, false);
   })();
 });
 
@@ -393,7 +422,12 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (changes[SIMULATION_RULES_KEY]) simulationCache = null;
   // Settings carry the simulation allowlist, so registration may change as well.
   void getController()
-    .then((c) => serial(() => c.applySimulationChange()))
+    .then((c) =>
+      serial(async () => {
+        if (changes.settings) await c.reconcileAuto();
+        await c.applySimulationChange();
+      }),
+    )
     .catch(() => undefined);
 });
 

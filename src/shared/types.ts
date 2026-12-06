@@ -1,4 +1,5 @@
 // Core data model shared by capture, storage, analysis and UI layers.
+import type { AutoRecordSettings } from './auto-record';
 import type { PageSimulationConfig, SimulatedInfo } from './simulation';
 
 export type CaptureSource = 'fetch' | 'xhr' | 'beacon' | 'replay' | 'import' | 'cdp';
@@ -213,6 +214,8 @@ export interface Settings {
   realtimeExpectations: RealtimeExpectation[];
   /** Development origins where mock / latency / failure rules may run. Empty by default. */
   simulationOrigins: string[];
+  /** Record every page of the chosen sites automatically (off by default). */
+  autoRecord: AutoRecordSettings;
 }
 
 /** Configuration sent to the in-page recorder. */
@@ -243,6 +246,8 @@ export interface RecordingState {
   paused?: boolean;
   /** Advanced capture (chrome.debugger) is attached to this tab. */
   advanced?: boolean;
+  /** Started by auto-record rather than from the popup. */
+  auto?: boolean;
 }
 
 export interface ContractBaseline {

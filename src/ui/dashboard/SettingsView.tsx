@@ -11,6 +11,7 @@ import { estimateBytes } from '../../storage/entry-builder';
 import { Notice } from '../components/common';
 import { UpdateCommits, UpdateSteps } from '../components/UpdateBanner';
 import { ConfirmDialog } from '../components/ui';
+import { AutoRecordSettingsSection } from './AutoRecordSettings';
 import {
   canRequestPermissions,
   getStore,
@@ -65,6 +66,7 @@ export function SettingsView({
   useEffect(() => {
     if (section === 'integrations') integrationsRef.current?.scrollIntoView({ block: 'start' });
     if (section === 'updates') updatesRef.current?.scrollIntoView({ block: 'start' });
+    if (section === 'auto-record') document.getElementById('auto-record')?.scrollIntoView({ block: 'start' });
   }, [section]);
 
   useEffect(() => {
@@ -100,6 +102,8 @@ export function SettingsView({
       ...draft,
       // Managed in the Simulation view: keep the stored list, never this form's copy.
       simulationOrigins: settings.simulationOrigins,
+      // Saved by its own button (it asks for host access), kept in the draft from there.
+      autoRecord: draft.autoRecord,
       appAdapterOrigins: parseLines(adapterText),
       notificationSelectors: parseLines(selectorText),
       redaction: { ...draft.redaction, headerNames: parseLines(headerText), keyRules: parseLines(keyText) },
@@ -224,6 +228,16 @@ export function SettingsView({
           </label>
         </div>
       </section>
+
+      <AutoRecordSettingsSection
+        saved={draft.autoRecord}
+        onSave={async (autoRecord) => {
+          const next = normalizeSettings({ ...settings, autoRecord });
+          await saveSettings(next);
+          setDraft((d) => ({ ...d, autoRecord: next.autoRecord }));
+          onChanged();
+        }}
+      />
 
       <section>
         <h2>Capture</h2>

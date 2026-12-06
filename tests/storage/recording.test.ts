@@ -110,3 +110,71 @@ describe('url policy', () => {
     expect(checkRecordableUrl(undefined).ok).toBe(false);
   });
 });
+
+describe('RecordingController auto-record', () => {
+  let settings = DEFAULT_SETTINGS;
+  beforeEach(() => {
+    fake = installFakeChrome({
+      grantedPatterns: ['http://localhost/*', '*://*.example.com/*', 'https://app.example.com/*'],
+    });
+    settings = {
+      ...DEFAULT_SETTINGS,
+      autoRecord: { enabled: true, scope: 'sites', sites: ['example.com'], exclude: [] },
+    };
+    controller = new RecordingController(
+      store,
+      async () => settings,
+      () => broadcasts++,
+    );
+  });
+
+  it('registers the recorder on the auto-record sites at startup', async () => {
+    await controller.syncRegistration();
+    expect(fake.registered.get('dc-auto-main-world')).toMatchObject({
+      world: 'MAIN',
+      runAt: 'document_start',
+      matches: ['*://*.example.com/*'],
+    });
+    expect(fake.registered.get('dc-auto-bridge')).toMatchObject({ matches: ['*://*.example.com/*'] });
+  });
+
+  it('skips sites without host access', async () => {
+    settings = { ...settings, autoRecord: { ...settings.autoRecord, sites: ['other.org'] } };
+    await controller.syncRegistration();
+    expect(fake.registered.has('dc-auto-main-world')).toBe(false);
+  });
+
+  it('starts a session for a covered page without injecting again, and ignores other sites', async () => {
+    expect(await controller.ensureAuto(3, 'https://app.example.com/home')).toBe(true);
+    expect(await controller.get(3)).toMatchObject({ origin: 'https://app.example.com', auto: true });
+    expect(fake.executed).toEqual([]);
+    expect(await controller.ensureAuto(4, 'http://localhost:5173/')).toBe(false);
+    expect(await controller.get(4)).toBeNull();
+  });
+
+  it('does not restart a tab the user stopped, until it is started by hand', async () => {
+    await controller.ensureAuto(3, 'https://app.example.com/');
+    await controller.setAutoOptOut(3, true);
+    await controller.stop(3);
+    expect(await controller.ensureAuto(3, 'https://app.example.com/')).toBe(false);
+    await controller.start(3, 'https://app.example.com/');
+    await controller.stop(3);
+    expect(await controller.ensureAuto(3, 'https://app.example.com/')).toBe(true);
+  });
+
+  it('never replaces a recording the user started on another origin', async () => {
+    await controller.start(3, 'http://localhost:5173/');
+    expect(await controller.ensureAuto(3, 'https://app.example.com/')).toBe(false);
+    expect(await controller.get(3)).toMatchObject({ origin: 'http://localhost:5173' });
+  });
+
+  it('stops auto-started recordings the settings no longer cover', async () => {
+    await controller.ensureAuto(3, 'https://app.example.com/');
+    await controller.start(4, 'http://localhost:5173/');
+    settings = { ...settings, autoRecord: { ...settings.autoRecord, enabled: false } };
+    await controller.reconcileAuto();
+    expect(await controller.get(3)).toBeNull();
+    expect(await controller.get(4)).not.toBeNull();
+    expect(fake.registered.has('dc-auto-main-world')).toBe(false);
+  });
+});

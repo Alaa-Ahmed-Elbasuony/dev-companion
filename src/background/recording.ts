@@ -1,5 +1,6 @@
 // Recording lifecycle: per-tab state, content-script registration for granted
 // origins, injection into already-open pages and the toolbar badge.
+import { autoRecordMatchPatterns, autoRecordMatches } from '../shared/auto-record';
 import type { StartResult } from '../shared/messages';
 import { captureConfigFrom } from '../shared/settings';
 import { DISARMED, isArmedOrigin } from '../shared/simulation';
@@ -11,7 +12,15 @@ import type { EntryStore } from '../storage/database';
 import { checkRecordableUrl, originToPattern } from './url-policy';
 
 const STATE_KEY = 'recordingTabs';
-const SCRIPT_IDS = { main: 'dc-main-world', armed: 'dc-main-world-armed', bridge: 'dc-bridge' } as const;
+/** Tabs where the user stopped an auto-started recording: auto-record leaves them alone. */
+const AUTO_OPT_OUT_KEY = 'autoRecordOptOut';
+const SCRIPT_IDS = {
+  main: 'dc-main-world',
+  armed: 'dc-main-world-armed',
+  bridge: 'dc-bridge',
+  autoMain: 'dc-auto-main-world',
+  autoBridge: 'dc-auto-bridge',
+} as const;
 
 type StateMap = Record<string, RecordingState>;
 
@@ -36,7 +45,8 @@ export class RecordingController {
     return (await this.loadState())[String(tabId)] ?? null;
   }
 
-  async start(tabId: number, url: string): Promise<StartResult> {
+  async start(tabId: number, url: string, options: { auto?: boolean } = {}): Promise<StartResult> {
+    const auto = options.auto === true;
     const policy = checkRecordableUrl(url);
     if (!policy.ok) return { ok: false, reason: 'restricted-url', message: policy.message };
     const granted = await chrome.permissions.contains({ origins: [policy.pattern] });
@@ -52,7 +62,12 @@ export class RecordingController {
     const existing = state[String(tabId)];
     if (existing && existing.origin === policy.origin) {
       const session = await this.store.getSession(existing.sessionId);
-      if (session) return { ok: true, session, injected: true };
+      if (session) {
+        // Started from the popup: the recording is the user's now, not auto-record's.
+        if (!auto && existing.auto) await this.patchState(tabId, { auto: false });
+        if (!auto) await this.setAutoOptOut(tabId, false);
+        return { ok: true, session, injected: true };
+      }
     }
     if (existing) await this.stop(tabId, 'Recording moved to another origin');
 
@@ -62,11 +77,18 @@ export class RecordingController {
       tabId,
       origin: policy.origin,
       startedAt: now,
-      label: `${new URL(policy.origin).host} · ${new Date(now).toLocaleString()}`,
+      label: `${new URL(policy.origin).host} · ${new Date(now).toLocaleString()}${auto ? ' · auto' : ''}`,
     };
     await this.store.putSession(session);
+    if (!auto) await this.setAutoOptOut(tabId, false);
     const fresh = await this.loadState();
-    fresh[String(tabId)] = { sessionId: session.id, tabId, origin: policy.origin, startedAt: now };
+    fresh[String(tabId)] = {
+      sessionId: session.id,
+      tabId,
+      origin: policy.origin,
+      startedAt: now,
+      ...(auto ? { auto: true } : {}),
+    };
     await this.saveState(fresh);
     await this.syncRegistration(fresh);
     await this.store.putTimeline({
@@ -78,10 +100,11 @@ export class RecordingController {
       pageUrl: '',
       kind: 'recording',
       timestamp: now,
-      message: 'Recording started',
+      message: auto ? 'Recording started automatically (auto-record)' : 'Recording started',
     });
 
-    const injected = await this.injectIntoTab(tabId);
+    // Auto-record starts from a page whose registered recorder is already running.
+    const injected = auto ? true : await this.injectIntoTab(tabId);
     await this.notifyTab(tabId, true);
     await this.setBadge(tabId, true);
     this.broadcast();
@@ -118,6 +141,51 @@ export class RecordingController {
     this.broadcast();
   }
 
+  private async autoOptOuts(): Promise<number[]> {
+    const data = await chrome.storage.session.get(AUTO_OPT_OUT_KEY);
+    return (data[AUTO_OPT_OUT_KEY] as number[] | undefined) ?? [];
+  }
+
+  /** Stopping a tab by hand keeps auto-record off it until it is started again or closed. */
+  async setAutoOptOut(tabId: number, optOut: boolean): Promise<void> {
+    const list = await this.autoOptOuts();
+    if (list.includes(tabId) === optOut) return;
+    const next = optOut ? [...list, tabId] : list.filter((id) => id !== tabId);
+    await chrome.storage.session.set({ [AUTO_OPT_OUT_KEY]: next });
+  }
+
+  /**
+   * Starts recording a top-level page that auto-record covers, unless the tab
+   * already records that origin or the user stopped it. True when the tab records it now.
+   */
+  async ensureAuto(tabId: number, url: string): Promise<boolean> {
+    const settings = await this.settings();
+    if (!autoRecordMatches(settings.autoRecord, url)) return false;
+    const existing = await this.get(tabId);
+    let origin: string;
+    try {
+      origin = new URL(url).origin;
+    } catch {
+      return false;
+    }
+    if (existing?.origin === origin) return true;
+    if ((await this.autoOptOuts()).includes(tabId)) return false;
+    // A recording the user started on another origin is not auto-record's to replace.
+    if (existing && !existing.auto) return false;
+    const result = await this.start(tabId, url, { auto: true });
+    return result.ok;
+  }
+
+  /** After the auto-record settings changed: stop auto-started recordings they no longer cover. */
+  async reconcileAuto(): Promise<void> {
+    const settings = await this.settings();
+    for (const rec of Object.values(await this.loadState())) {
+      if (rec.auto && !autoRecordMatches(settings.autoRecord, rec.origin)) {
+        await this.stop(rec.tabId, 'Recording stopped (auto-record no longer covers this site)');
+      }
+    }
+  }
+
   /** The tab currently recording into a session, if any. */
   async tabForSession(sessionId: string): Promise<number | undefined> {
     return Object.values(await this.loadState()).find((r) => r.sessionId === sessionId)?.tabId;
@@ -148,60 +216,89 @@ export class RecordingController {
     const patterns = [...new Set(current.map((r) => originToPattern(r.origin)))];
     const settings = await this.settings();
     const simulation = await this.simulation();
+    const auto = await this.autoRegistration(settings);
     const armed = [
-      ...new Set(
-        current
+      ...new Set([
+        ...current
           .filter((r) => !r.paused && isArmedOrigin(settings, simulation, r.origin))
           .map((r) => originToPattern(r.origin)),
-      ),
+        // Auto-recorded pages are recorded from their first load, so they get the armed build too.
+        ...(auto.matches.length
+          ? settings.simulationOrigins
+              .filter(
+                (o) => isArmedOrigin(settings, simulation, o) && autoRecordMatches(settings.autoRecord, o),
+              )
+              .map(originToPattern)
+          : []),
+      ]),
     ];
     const desired: Record<string, string[]> = {
       [SCRIPT_IDS.main]: patterns.filter((p) => !armed.includes(p)),
       [SCRIPT_IDS.armed]: armed,
       [SCRIPT_IDS.bridge]: patterns,
+      [SCRIPT_IDS.autoMain]: auto.matches,
+      [SCRIPT_IDS.autoBridge]: auto.matches,
     };
+    // The armed build must be the first recorder in its pages: the plain one would install instead.
+    const autoMainExclude = [...new Set([...auto.excludeMatches, ...armed])];
     const existing = await chrome.scripting.getRegisteredContentScripts({
       ids: Object.values(SCRIPT_IDS),
     });
     const key = (list: readonly string[] | undefined) => [...(list ?? [])].sort().join('\n');
-    const unchanged = Object.values(SCRIPT_IDS).every(
-      (id) => key(existing.find((s) => s.id === id)?.matches) === key(desired[id]),
-    );
+    const unchanged =
+      Object.values(SCRIPT_IDS).every(
+        (id) => key(existing.find((s) => s.id === id)?.matches) === key(desired[id]),
+      ) &&
+      key(existing.find((s) => s.id === SCRIPT_IDS.autoMain)?.excludeMatches) ===
+        key(auto.matches.length ? autoMainExclude : []) &&
+      key(existing.find((s) => s.id === SCRIPT_IDS.autoBridge)?.excludeMatches) ===
+        key(auto.matches.length ? auto.excludeMatches : []);
     if (unchanged) return;
     if (existing.length) {
       await chrome.scripting.unregisterContentScripts({ ids: existing.map((s) => s.id) });
     }
-    if (!patterns.length) return;
+    if (!patterns.length && !auto.matches.length) return;
+    const base = { runAt: 'document_start', allFrames: false, persistAcrossSessions: false } as const;
     const scripts: chrome.scripting.RegisteredContentScript[] = [
       {
+        ...base,
         id: SCRIPT_IDS.main,
         js: ['main-world.js'],
         matches: desired[SCRIPT_IDS.main],
-        runAt: 'document_start',
         world: 'MAIN',
-        allFrames: false,
-        persistAcrossSessions: false,
+      },
+      { ...base, id: SCRIPT_IDS.armed, js: ['main-world-armed.js'], matches: armed, world: 'MAIN' },
+      { ...base, id: SCRIPT_IDS.bridge, js: ['content-script.js'], matches: patterns },
+      {
+        ...base,
+        id: SCRIPT_IDS.autoMain,
+        js: ['main-world.js'],
+        matches: auto.matches,
+        world: 'MAIN',
+        ...(autoMainExclude.length ? { excludeMatches: autoMainExclude } : {}),
       },
       {
-        id: SCRIPT_IDS.armed,
-        js: ['main-world-armed.js'],
-        matches: armed,
-        runAt: 'document_start',
-        world: 'MAIN',
-        allFrames: false,
-        persistAcrossSessions: false,
-      },
-      {
-        id: SCRIPT_IDS.bridge,
+        ...base,
+        id: SCRIPT_IDS.autoBridge,
         js: ['content-script.js'],
-        matches: patterns,
-        runAt: 'document_start',
-        allFrames: false,
-        persistAcrossSessions: false,
+        matches: auto.matches,
+        ...(auto.excludeMatches.length ? { excludeMatches: auto.excludeMatches } : {}),
       },
     ];
     // Chrome rejects a registration without match patterns.
     await chrome.scripting.registerContentScripts(scripts.filter((s) => s.matches?.length));
+  }
+
+  /** Auto-record patterns the extension has host access to (the rest are waiting for permission). */
+  private async autoRegistration(
+    settings: Settings,
+  ): Promise<{ matches: string[]; excludeMatches: string[] }> {
+    const { matches, excludeMatches } = autoRecordMatchPatterns(settings.autoRecord);
+    const granted: string[] = [];
+    for (const pattern of matches) {
+      if (await chrome.permissions.contains({ origins: [pattern] }).catch(() => false)) granted.push(pattern);
+    }
+    return { matches: granted, excludeMatches: granted.length ? excludeMatches : [] };
   }
 
   /** Re-applies registration and page configs after the master switch, rules or allowlist changed. */

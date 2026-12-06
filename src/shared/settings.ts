@@ -5,6 +5,7 @@ import type {
   ServerIntegration,
   Settings,
 } from './types';
+import { DEFAULT_AUTO_RECORD, normalizeAutoRecord } from './auto-record';
 import { DISARMED, pageSimulationConfig } from './simulation';
 import type { SimulationState } from './simulation';
 
@@ -74,6 +75,7 @@ export const DEFAULT_SETTINGS: Settings = {
   serverIntegrations: [],
   realtimeExpectations: [],
   simulationOrigins: [],
+  autoRecord: DEFAULT_AUTO_RECORD,
 };
 
 const clampInt = (value: unknown, min: number, max: number, fallback: number): number => {
@@ -206,6 +208,7 @@ export function normalizeSettings(raw: unknown): Settings {
           .filter((o): o is string => !!o),
       ),
     ],
+    autoRecord: normalizeAutoRecord(r.autoRecord),
   };
 }
 
