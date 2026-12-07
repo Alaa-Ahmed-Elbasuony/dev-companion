@@ -49,6 +49,9 @@ function buildInfo() {
 
 async function writeStatic() {
   const manifest = JSON.parse(await readFile(resolve(root, 'src/manifest.json'), 'utf8'));
+  // package.json holds the version (bumped with `npm run release:feature` / `release:fix`).
+  const pkg = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf8'));
+  manifest.version = pkg.version;
   if (e2e) {
     // Test-only build: pre-grant the local mock server origin so automated tests
     // do not need to click Chrome's permission prompt. Never ship this build.

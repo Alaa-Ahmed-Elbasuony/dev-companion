@@ -128,6 +128,12 @@ The full workflow is in [docs/USER_GUIDE.md](docs/USER_GUIDE.md).
 | `npm run test:e2e:ssr`            | SSR / server-tracing suite only (needs `npm install` in `examples/next-ssr`)                           |
 | `npm run mock-server`             | Local test page and mock API                                                                           |
 | `npm run check`                   | typecheck + lint + test + build                                                                        |
+| `npm run release:feature`         | Raise the version for a big feature: 0.2.0 → 0.3.0                                                     |
+| `npm run release:fix`             | Raise the version for a small change or fix: 0.2.0 → 0.2.1                                             |
+
+### Versioning
+
+The version shown in `chrome://extensions` comes from `package.json` (the build copies it into the manifest). Raise it with every change that is merged into `main`: the middle number for a big feature, the last number for a small change or fix.
 
 ## Project layout
 

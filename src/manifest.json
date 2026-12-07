@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Dev Companion",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Capture, inspect and debug short-lived API requests, console errors and page events.",
   "minimum_chrome_version": "120",
   "action": {
