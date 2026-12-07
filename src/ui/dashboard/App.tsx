@@ -27,9 +27,11 @@ import { OverviewView } from './OverviewView';
 import { RealtimeView } from './RealtimeView';
 import { ReplayDialog } from './ReplayDialog';
 import { RequestPlayground } from './RequestPlayground';
+import { FreeSpaceDialog } from './FreeSpaceDialog';
 import { SettingsView } from './SettingsView';
 import { SimulationView } from './SimulationView';
 import { StorageView } from './StorageView';
+import { StorageWarning } from './StorageWarning';
 import { TimelineView } from './TimelineView';
 import { TracingView } from './TracingView';
 
@@ -84,6 +86,8 @@ export function App() {
     text: string;
   } | null>(null);
   const [panelTabUrl, setPanelTabUrl] = useState<string | undefined>();
+  // The popup opens the workspace with ?freeSpace=1 to go straight to the dialog.
+  const [freeSpaceOpen, setFreeSpaceOpen] = useState(params.get('freeSpace') === '1');
   const [clearKinds, setClearKinds] = useState<SiteDataKind[]>(loadClearKinds);
   const [siteDataVersion, setSiteDataVersion] = useState(0);
   const update = useUpdateStatus();
@@ -526,7 +530,15 @@ export function App() {
           profile.
         </Notice>
       )}
-      {data.storageStatus && <Notice kind="warning">Storage: {data.storageStatus.message}</Notice>}
+      {settings && !data.loading && (
+        <StorageWarning
+          usage={data.usage}
+          settings={settings}
+          quotaMessage={data.storageStatus?.message}
+          onFreeSpace={() => setFreeSpaceOpen(true)}
+          onRaiseLimit={() => navigate('settings', { section: 'retention' })}
+        />
+      )}
       {panelMessage && <Notice kind={panelMessage.kind}>{panelMessage.text}</Notice>}
       {update.show && update.status && route.view !== 'settings' && (
         <UpdateBanner status={update.status} onDismiss={update.dismiss} />
@@ -591,6 +603,7 @@ export function App() {
             theme={theme}
             onTheme={setTheme}
             onChanged={reload}
+            onFreeSpace={() => setFreeSpaceOpen(true)}
             section={route.params.section}
           />
         )}
@@ -598,6 +611,17 @@ export function App() {
 
       <footer className="app-footer copyright">© 2026 Alaa El-Basuony. All rights reserved.</footer>
 
+      {freeSpaceOpen && (
+        <FreeSpaceDialog
+          usage={data.usage}
+          onClose={() => setFreeSpaceOpen(false)}
+          onDone={(summary) => {
+            setFreeSpaceOpen(false);
+            setPanelMessage({ kind: 'info', text: summary });
+            reload();
+          }}
+        />
+      )}
       {replayEntry && (
         <ReplayDialog
           entry={replayEntry}

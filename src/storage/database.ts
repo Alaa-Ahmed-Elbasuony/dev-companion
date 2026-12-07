@@ -399,6 +399,21 @@ export class EntryStore {
     return this.db.get('sessions', id);
   }
 
+  /** Stored requests and their size per session (bodies included in the size). */
+  async sessionUsage(): Promise<Map<string, { entries: number; bytes: number }>> {
+    const out = new Map<string, { entries: number; bytes: number }>();
+    let cursor = await this.db.transaction('entries').store.openCursor();
+    while (cursor) {
+      const { sessionId, bytes } = cursor.value;
+      const u = out.get(sessionId) ?? { entries: 0, bytes: 0 };
+      u.entries++;
+      u.bytes += bytes;
+      out.set(sessionId, u);
+      cursor = await cursor.continue();
+    }
+    return out;
+  }
+
   async listSessions(): Promise<Session[]> {
     return (await this.db.getAllFromIndex('sessions', 'by-started')).reverse();
   }

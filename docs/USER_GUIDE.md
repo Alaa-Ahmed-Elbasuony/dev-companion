@@ -323,6 +323,8 @@ Server tracing only works with `next dev` (it is off in production builds), so s
 
 The oldest requests are removed automatically when a retention limit is exceeded.
 
+**Storage almost full.** Before that happens, from 80% of the size or request limit (whichever is closer), the workspace shows **Storage almost full** (from 90%, **Storage is full**: the oldest requests are already being deleted), and the popup shows a short note. It also shows when the browser itself refuses to store more. Click **Free up space…** to choose what to delete: sessions are listed largest first with their requests and size; tick some and click **Delete selected**, or click **Delete all data…** and confirm. Deleting an active session clears its data, and recording continues into it. **Raise the limit** opens the retention settings; **Dismiss** hides the warning until usage grows another 5%. The same dialog is in **Settings → Stored data → Delete sessions…**.
+
 ## 15. Troubleshooting
 
 **No requests appear.** Check that recording is on (REC badge) for this tab and origin. Reload the page after starting. Verify the site access was granted (`chrome://extensions` → Dev Companion → Details → Site access). Only fetch, XHR and beacon requests are captured. Check the service worker console (`chrome://extensions` → Service worker → Inspect).

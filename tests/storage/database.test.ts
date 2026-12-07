@@ -187,3 +187,16 @@ describe('planEviction', () => {
     ).toEqual([]);
   });
 });
+
+describe('sessionUsage', () => {
+  it('counts requests and bytes per session', async () => {
+    const db = await EntryStore.open(`usage-${Math.random()}`);
+    await db.upsertEntry(entry({ id: 'u1', sessionId: 'a', bytes: 100 }), undefined, 'start');
+    await db.upsertEntry(entry({ id: 'u2', sessionId: 'a', bytes: 50 }), undefined, 'start');
+    await db.upsertEntry(entry({ id: 'u3', sessionId: 'b', bytes: 7 }), undefined, 'start');
+    const usage = await db.sessionUsage();
+    expect(usage.get('a')).toEqual({ entries: 2, bytes: 150 });
+    expect(usage.get('b')).toEqual({ entries: 1, bytes: 7 });
+    db.close();
+  });
+});
