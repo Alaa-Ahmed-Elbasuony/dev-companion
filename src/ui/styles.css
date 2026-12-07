@@ -591,6 +591,13 @@ body.popup {
 .popup-section p {
   margin: 6px 0 0;
 }
+.popup-section.auto-record {
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+.popup-section.auto-record .button-row {
+  margin-top: 6px;
+}
 .popup-footer {
   margin-top: 10px;
   border-top: 1px solid var(--border);
@@ -2461,4 +2468,50 @@ button.metric:hover {
     transition: none !important;
     animation: none !important;
   }
+}
+
+/* Storage warning and free-space dialog */
+.storage-warning .button-row {
+  margin-top: 6px;
+}
+/* Buttons at their natural width in a full-width banner (the shared row stretches them). */
+.storage-warning .button-row .btn {
+  flex: 0 0 auto;
+}
+.free-space-list {
+  max-height: 50vh;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  margin: 8px 0;
+}
+.modal-body .free-space-row,
+.modal-body .free-space-all {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+}
+.free-space-row:last-child {
+  border-bottom: none;
+}
+.free-space-all {
+  font-weight: 600;
+}
+.free-space-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.free-space-label .tag {
+  margin-left: 6px;
+}
+.free-space-size {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  white-space: nowrap;
 }

@@ -126,6 +126,26 @@ try {
     assert(state.recording === null, JSON.stringify(state));
   });
 
+  await check(
+    'Turning it on from the popup records a page that was already open, without a reload',
+    async () => {
+      // tabRequest addresses the first tab of the site: leave only this one open.
+      for (const p of await browser.pages()) if (p.url().startsWith(originB)) await p.close();
+      const open = await browser.newPage();
+      await open.goto(`${originB}/`);
+      await setAutoRecord({ enabled: true, scope: 'sites', sites: [originB], exclude: [] });
+      // What the popup sends after saving the settings.
+      const result = await tabRequest(ext, originB, 'auto-record-tab');
+      assert(result?.ok && result.injected, JSON.stringify(result));
+      await open.bringToFront();
+      await open.$eval('#products', (el) => el.click());
+      await waitDb(
+        (d) => d.entries.find((e) => e.sessionId === result.session.id && e.url.endsWith('/api/products')),
+        'request captured in the injected page',
+      );
+    },
+  );
+
   await check('No page or extension errors', async () => {
     assert(pageErrors.length === 0, pageErrors.join('\n'));
   });

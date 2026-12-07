@@ -13,7 +13,7 @@ import { canRequestPermissions, requestPermissionAndStart, sendToWorker } from '
 import { useDataVersion, useSettings } from '../lib/hooks';
 import { VIEWS, useRoute } from '../lib/router';
 import type { View } from '../lib/router';
-import { useSessionData, useSessionMessages } from '../lib/session-data';
+import { useSelectedSession, useSessionMessages } from '../lib/session-data';
 import { ALL_SITE_DATA_KINDS, SITE_DATA_KINDS, clearSiteData } from '../lib/site-data';
 import type { SiteDataKind } from '../lib/site-data';
 import { SHORTCUT_HELP, useShortcuts } from '../lib/shortcuts';
@@ -27,9 +27,11 @@ import { OverviewView } from './OverviewView';
 import { RealtimeView } from './RealtimeView';
 import { ReplayDialog } from './ReplayDialog';
 import { RequestPlayground } from './RequestPlayground';
+import { FreeSpaceDialog } from './FreeSpaceDialog';
 import { SettingsView } from './SettingsView';
 import { SimulationView } from './SimulationView';
 import { StorageView } from './StorageView';
+import { StorageWarning } from './StorageWarning';
 import { TimelineView } from './TimelineView';
 import { TracingView } from './TracingView';
 
@@ -64,9 +66,13 @@ export function App() {
   const version = useDataVersion();
   const [theme, setTheme] = useTheme();
   const [reloadKey, setReloadKey] = useState(0);
-  const [sessionId, setSessionId] = useState<string>(params.get('session') ?? '');
   const { route, navigate, setParams } = useRoute(embeddedTabId !== undefined ? 'network' : 'overview');
-  const data = useSessionData(sessionId, embeddedTabId, version, reloadKey);
+  const { sessionId, setSessionId, data } = useSelectedSession(
+    params.get('session') ?? '',
+    embeddedTabId,
+    version,
+    reloadKey,
+  );
   const configView = route.view === 'settings' || route.view === 'simulation';
   const messages = useSessionMessages(data.sessionId, !data.loading && !configView, version);
   const analysis = useAnalysis(data, settings, messages, !configView && route.view !== 'realtime');
@@ -80,6 +86,8 @@ export function App() {
     text: string;
   } | null>(null);
   const [panelTabUrl, setPanelTabUrl] = useState<string | undefined>();
+  // The popup opens the workspace with ?freeSpace=1 to go straight to the dialog.
+  const [freeSpaceOpen, setFreeSpaceOpen] = useState(params.get('freeSpace') === '1');
   const [clearKinds, setClearKinds] = useState<SiteDataKind[]>(loadClearKinds);
   const [siteDataVersion, setSiteDataVersion] = useState(0);
   const update = useUpdateStatus();
@@ -88,10 +96,6 @@ export function App() {
   // The live tab whose site data the header acts on.
   const targetTabId =
     embeddedTabId ?? rec?.tabId ?? (data.session && !data.session.endedAt ? data.session.tabId : undefined);
-
-  useEffect(() => {
-    if (data.sessionId && data.sessionId !== sessionId) setSessionId(data.sessionId);
-  }, [data.sessionId, sessionId]);
 
   const reload = useCallback(() => setReloadKey((k) => k + 1), []);
   const investigate = useCallback(
@@ -104,7 +108,7 @@ export function App() {
       if (!data.entries.some((e) => e.id === id)) setSessionId('all');
       navigate('network', { id });
     },
-    [data.entries, navigate],
+    [data.entries, navigate, setSessionId],
   );
 
   // The target tab URL must be known before the click: permission prompts need a user gesture.
@@ -361,7 +365,7 @@ export function App() {
       <header className="app-header">
         <div className="brand">Dev Companion</div>
         <SessionPicker
-          value={data.sessionId}
+          value={sessionId || data.sessionId}
           sessions={data.sessions}
           onChange={setSessionId}
           onClose={closeSession}
@@ -526,7 +530,15 @@ export function App() {
           profile.
         </Notice>
       )}
-      {data.storageStatus && <Notice kind="warning">Storage: {data.storageStatus.message}</Notice>}
+      {settings && !data.loading && (
+        <StorageWarning
+          usage={data.usage}
+          settings={settings}
+          quotaMessage={data.storageStatus?.message}
+          onFreeSpace={() => setFreeSpaceOpen(true)}
+          onRaiseLimit={() => navigate('settings', { section: 'retention' })}
+        />
+      )}
       {panelMessage && <Notice kind={panelMessage.kind}>{panelMessage.text}</Notice>}
       {update.show && update.status && route.view !== 'settings' && (
         <UpdateBanner status={update.status} onDismiss={update.dismiss} />
@@ -591,6 +603,7 @@ export function App() {
             theme={theme}
             onTheme={setTheme}
             onChanged={reload}
+            onFreeSpace={() => setFreeSpaceOpen(true)}
             section={route.params.section}
           />
         )}
@@ -598,6 +611,17 @@ export function App() {
 
       <footer className="app-footer copyright">© 2026 Alaa El-Basuony. All rights reserved.</footer>
 
+      {freeSpaceOpen && (
+        <FreeSpaceDialog
+          usage={data.usage}
+          onClose={() => setFreeSpaceOpen(false)}
+          onDone={(summary) => {
+            setFreeSpaceOpen(false);
+            setPanelMessage({ kind: 'info', text: summary });
+            reload();
+          }}
+        />
+      )}
       {replayEntry && (
         <ReplayDialog
           entry={replayEntry}

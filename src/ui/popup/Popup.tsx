@@ -4,8 +4,17 @@ import { checkRecordableUrl } from '../../background/url-policy';
 import type { AdvancedCaptureResult, SimulationStateResponse } from '../../shared/messages';
 import type { RecordingState } from '../../shared/types';
 import { Notice } from '../components/common';
-import { getStore, getTabState, requestPermissionAndStart, sendToWorker } from '../lib/extension';
+import { STORAGE_WARNING_DISMISSED_KEY, shouldWarn, storagePressure } from '../../shared/storage-pressure';
+import type { StoragePressure } from '../../shared/storage-pressure';
+import {
+  getStore,
+  getTabState,
+  loadSettings,
+  requestPermissionAndStart,
+  sendToWorker,
+} from '../lib/extension';
 import { UpdateBanner } from '../components/UpdateBanner';
+import { AutoRecordControls } from './AutoRecordControls';
 import { useDataVersion } from '../lib/hooks';
 import { useUpdateStatus } from '../lib/updates';
 
@@ -31,6 +40,7 @@ export function Popup() {
   const [justStarted, setJustStarted] = useState(false);
   const [marker, setMarker] = useState('');
   const [simulation, setSimulation] = useState<SimulationStateResponse | null>(null);
+  const [storage, setStorage] = useState<StoragePressure | null>(null);
   const version = useDataVersion();
   const update = useUpdateStatus();
 
@@ -42,6 +52,16 @@ export function Popup() {
 
   const refresh = useCallback(async () => {
     if (!tab) return;
+    void (async () => {
+      const [usage, settings, dismissed] = await Promise.all([
+        getStore().then((s) => s.getUsage()),
+        loadSettings(),
+        chrome.storage.session.get(STORAGE_WARNING_DISMISSED_KEY),
+      ]);
+      const pressure = storagePressure(usage, settings);
+      const at = dismissed[STORAGE_WARNING_DISMISSED_KEY] as number | undefined;
+      setStorage(shouldWarn(pressure, at) ? pressure : null);
+    })().catch(() => setStorage(null));
     const state = await getTabState(tab.id);
     setRecording(state.recording);
     void sendToWorker<SimulationStateResponse>({ type: 'get-simulation-state', tabId: tab.id }).then(
@@ -308,6 +328,37 @@ export function Popup() {
             </>
           )}
         </section>
+      )}
+
+      {tab && (
+        <AutoRecordControls
+          tabId={tab.id}
+          url={tab.url}
+          recordingThisTab={!!recording}
+          onMessage={setMessage}
+          onStartedHere={() => {
+            setJustStarted(true);
+            void refresh();
+          }}
+          onManage={() => openExplorer('#settings?section=auto-record')}
+        />
+      )}
+
+      {storage && (
+        <Notice kind={storage.level === 'full' ? 'error' : 'warning'}>
+          Storage {Math.min(100, Math.round(storage.fraction * 100))}% full
+          {storage.level === 'full' ? ': the oldest requests are being deleted.' : '.'}{' '}
+          <button
+            type="button"
+            className="link"
+            onClick={() => {
+              void chrome.tabs.create({ url: chrome.runtime.getURL('dashboard.html?freeSpace=1') });
+              window.close();
+            }}
+          >
+            Free up space
+          </button>
+        </Notice>
       )}
 
       {message && <Notice kind={message.kind}>{message.text}</Notice>}

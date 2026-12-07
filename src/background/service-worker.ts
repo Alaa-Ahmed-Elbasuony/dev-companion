@@ -313,6 +313,12 @@ async function handle(message: WorkerRequest, sender: chrome.runtime.MessageSend
       const response: SimulationUpdateResponse = { ...result, state: await simulationStatus() };
       return response;
     }
+    case 'auto-record-tab': {
+      // Read the settings just saved by the sender; storage.onChanged may not have arrived yet.
+      settingsCache = normalizeSettings((await chrome.storage.local.get('settings')).settings);
+      const result = await serial(() => controller.autoRecordOpenTab(message.tabId, message.url));
+      return result ?? { ok: false, reason: 'error', message: 'Auto-record does not cover this page.' };
+    }
     case 'set-pending-start':
       await chrome.storage.session.set({
         [PENDING_START_KEY]: { tabId: message.tabId, url: message.url, at: Date.now() },

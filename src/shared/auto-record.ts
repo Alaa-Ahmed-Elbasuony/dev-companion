@@ -115,6 +115,20 @@ export function autoRecordMatchPatterns(settings: AutoRecordSettings): {
   return { matches, excludeMatches };
 }
 
+/**
+ * The site filter for a page: the exact origin when the URL has a port
+ * (a local dev server), otherwise the host with its subdomains.
+ */
+export function siteEntryForUrl(url: string): string | null {
+  try {
+    const u = new URL(url);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    return u.port ? u.origin : u.hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
 /** Coerces stored or user-provided auto-record settings. */
 export function normalizeAutoRecord(raw: unknown): AutoRecordSettings {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;

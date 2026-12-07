@@ -4,6 +4,7 @@ import {
   autoRecordMatches,
   normalizeAutoRecord,
   parseSitePattern,
+  siteEntryForUrl,
 } from '../../src/shared/auto-record';
 import type { AutoRecordSettings } from '../../src/shared/auto-record';
 import { normalizeSettings } from '../../src/shared/settings';
@@ -81,5 +82,11 @@ describe('site filters', () => {
         exclude: 'x',
       }),
     ).toEqual({ enabled: true, scope: 'sites', sites: ['a.com'], exclude: [] });
+  });
+
+  it('suggests a site filter for a page', () => {
+    expect(siteEntryForUrl('https://Dev.Azure.com/org')).toBe('dev.azure.com');
+    expect(siteEntryForUrl('http://localhost:5173/x')).toBe('http://localhost:5173');
+    expect(siteEntryForUrl('chrome://settings')).toBeNull();
   });
 });

@@ -33,7 +33,7 @@ You can also start or stop recording from the **Dev Companion** panel in DevTool
 
 ### Auto-record (optional)
 
-To record while you browse, without clicking Record in each tab, open **Settings → Auto-record** and turn on **Record automatically while I browse**:
+To record while you browse, without clicking Record in each tab, use **Record automatically** at the bottom of the popup: **Always record this site** or **Record all sites** (the current tab starts recording right away, no reload needed). The same buttons then let you add, remove or exclude the current site, or turn auto-record off. For the full lists, click **Manage sites**, or open **Settings → Auto-record** and turn on **Record automatically while I browse**:
 
 - **Only these sites**: list the sites, one per line. `example.com` covers example.com and all of its subdomains (`*.example.com` means the same); `http://localhost:3000` covers exactly that origin, port included.
 - **All sites (except excluded ones)**: every http(s) page is recorded. This includes mail, banking and other accounts, so list what must never be recorded under **Never record**. Redaction rules still apply before anything is stored.
@@ -322,6 +322,8 @@ Server tracing only works with `next dev` (it is off in production builds), so s
 - The explorer header shows how many requests are stored and their approximate size, plus warnings about storage quota problems.
 
 The oldest requests are removed automatically when a retention limit is exceeded.
+
+**Storage almost full.** Before that happens, from 80% of the size or request limit (whichever is closer), the workspace shows **Storage almost full** (from 90%, **Storage is full**: the oldest requests are already being deleted), and the popup shows a short note. It also shows when the browser itself refuses to store more. Click **Free up space…** to choose what to delete: sessions are listed largest first with their requests and size; tick some and click **Delete selected**, or click **Delete all data…** and confirm. Deleting an active session clears its data, and recording continues into it. **Raise the limit** opens the retention settings; **Dismiss** hides the warning until usage grows another 5%. The same dialog is in **Settings → Stored data → Delete sessions…**.
 
 ## 15. Troubleshooting
 

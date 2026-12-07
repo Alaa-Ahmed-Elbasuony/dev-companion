@@ -48,6 +48,8 @@ export type WorkerRequest =
   | { type: 'get-tab-state'; tabId: number }
   | { type: 'add-marker'; tabId: number; label: string }
   | { type: 'set-pending-start'; tabId: number; url: string }
+  /** Auto-record was just turned on for the tab's site: record the open page now. */
+  | { type: 'auto-record-tab'; tabId: number; url: string }
   | { type: 'set-advanced-capture'; tabId: number; enabled: boolean }
   | { type: 'sync-server-traces'; sessionId?: string }
   /** Master switch for mock / latency / failure simulation (session-scoped). */

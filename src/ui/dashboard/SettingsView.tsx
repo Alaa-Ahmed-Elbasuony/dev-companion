@@ -11,6 +11,7 @@ import { estimateBytes } from '../../storage/entry-builder';
 import { Notice } from '../components/common';
 import { UpdateCommits, UpdateSteps } from '../components/UpdateBanner';
 import { ConfirmDialog } from '../components/ui';
+import { deleteAllData } from '../lib/free-space';
 import { AutoRecordSettingsSection } from './AutoRecordSettings';
 import {
   canRequestPermissions,
@@ -39,6 +40,7 @@ export function SettingsView({
   theme,
   onTheme,
   onChanged,
+  onFreeSpace,
   section,
 }: {
   settings: Settings;
@@ -47,6 +49,8 @@ export function SettingsView({
   theme: ThemeChoice;
   onTheme: (t: ThemeChoice) => void;
   onChanged: () => void;
+  /** Opens the dialog to delete chosen sessions or everything. */
+  onFreeSpace: () => void;
   section?: string;
 }) {
   const [draft, setDraft] = useState(settings);
@@ -66,7 +70,8 @@ export function SettingsView({
   useEffect(() => {
     if (section === 'integrations') integrationsRef.current?.scrollIntoView({ block: 'start' });
     if (section === 'updates') updatesRef.current?.scrollIntoView({ block: 'start' });
-    if (section === 'auto-record') document.getElementById('auto-record')?.scrollIntoView({ block: 'start' });
+    if (section === 'auto-record' || section === 'retention')
+      document.getElementById(section)?.scrollIntoView({ block: 'start' });
   }, [section]);
 
   useEffect(() => {
@@ -161,10 +166,7 @@ export function SettingsView({
 
   const deleteAll = async () => {
     setConfirmDeleteAll(false);
-    const store = await getStore();
-    const sessions = await store.listSessions();
-    await store.clearAll(sessions.filter((s) => !s.endedAt && !s.imported).map((s) => s.id));
-    notifyDataChanged();
+    await deleteAllData();
     onChanged();
     setMessage({ kind: 'info', text: 'All captured data deleted. Active recordings keep running.' });
   };
@@ -194,7 +196,7 @@ export function SettingsView({
         </label>
       </section>
 
-      <section>
+      <section id="retention">
         <h2>Retention</h2>
         <p className="muted small">
           Currently stored: {usage.entryCount} requests, approximately {formatBytes(usage.totalBytes)}. The
@@ -389,6 +391,9 @@ export function SettingsView({
           </button>
           <button type="button" className="btn" onClick={recompute}>
             Recompute usage
+          </button>
+          <button type="button" className="btn" onClick={onFreeSpace}>
+            Delete sessions…
           </button>
           <button type="button" className="btn btn-danger" onClick={() => setConfirmDeleteAll(true)}>
             Delete all data
