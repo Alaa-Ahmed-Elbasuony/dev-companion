@@ -45,7 +45,11 @@ export class RecordingController {
     return (await this.loadState())[String(tabId)] ?? null;
   }
 
-  async start(tabId: number, url: string, options: { auto?: boolean } = {}): Promise<StartResult> {
+  async start(
+    tabId: number,
+    url: string,
+    options: { auto?: boolean; inject?: boolean } = {},
+  ): Promise<StartResult> {
     const auto = options.auto === true;
     const policy = checkRecordableUrl(url);
     if (!policy.ok) return { ok: false, reason: 'restricted-url', message: policy.message };
@@ -103,8 +107,9 @@ export class RecordingController {
       message: auto ? 'Recording started automatically (auto-record)' : 'Recording started',
     });
 
-    // Auto-record starts from a page whose registered recorder is already running.
-    const injected = auto ? true : await this.injectIntoTab(tabId);
+    // Auto-record usually starts from a page whose registered recorder is already
+    // running; a page that was open before auto-record was turned on needs injecting.
+    const injected = auto && !options.inject ? true : await this.injectIntoTab(tabId);
     await this.notifyTab(tabId, true);
     await this.setBadge(tabId, true);
     this.broadcast();
@@ -174,6 +179,20 @@ export class RecordingController {
     if (existing && !existing.auto) return false;
     const result = await this.start(tabId, url, { auto: true });
     return result.ok;
+  }
+
+  /**
+   * Auto-record was just turned on for this tab's page (from the popup): clear a
+   * manual stop and start now, injecting into the page that is already open.
+   */
+  async autoRecordOpenTab(tabId: number, url: string): Promise<StartResult | null> {
+    await this.setAutoOptOut(tabId, false);
+    const settings = await this.settings();
+    if (!autoRecordMatches(settings.autoRecord, url)) return null;
+    const existing = await this.get(tabId);
+    // A recording the user started is theirs: auto-record does not take it over.
+    if (existing && !existing.auto) return null;
+    return this.start(tabId, url, { auto: true, inject: true });
   }
 
   /** After the auto-record settings changed: stop auto-started recordings they no longer cover. */

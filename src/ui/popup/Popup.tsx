@@ -6,6 +6,7 @@ import type { RecordingState } from '../../shared/types';
 import { Notice } from '../components/common';
 import { getStore, getTabState, requestPermissionAndStart, sendToWorker } from '../lib/extension';
 import { UpdateBanner } from '../components/UpdateBanner';
+import { AutoRecordControls } from './AutoRecordControls';
 import { useDataVersion } from '../lib/hooks';
 import { useUpdateStatus } from '../lib/updates';
 
@@ -308,6 +309,20 @@ export function Popup() {
             </>
           )}
         </section>
+      )}
+
+      {tab && (
+        <AutoRecordControls
+          tabId={tab.id}
+          url={tab.url}
+          recordingThisTab={!!recording}
+          onMessage={setMessage}
+          onStartedHere={() => {
+            setJustStarted(true);
+            void refresh();
+          }}
+          onManage={() => openExplorer('#settings?section=auto-record')}
+        />
       )}
 
       {message && <Notice kind={message.kind}>{message.text}</Notice>}

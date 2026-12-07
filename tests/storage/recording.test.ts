@@ -177,4 +177,15 @@ describe('RecordingController auto-record', () => {
     expect(await controller.get(4)).not.toBeNull();
     expect(fake.registered.has('dc-auto-main-world')).toBe(false);
   });
+
+  it('records an already-open page when auto-record is turned on from the popup', async () => {
+    await controller.ensureAuto(3, 'https://app.example.com/');
+    await controller.setAutoOptOut(3, true);
+    await controller.stop(3);
+    const result = await controller.autoRecordOpenTab(3, 'https://app.example.com/');
+    expect(result).toMatchObject({ ok: true, injected: true });
+    expect(await controller.get(3)).toMatchObject({ auto: true });
+    expect(fake.executed.map((e) => e.files[0])).toEqual(['main-world.js', 'content-script.js']);
+    expect(await controller.autoRecordOpenTab(4, 'http://localhost:5173/')).toBeNull();
+  });
 });

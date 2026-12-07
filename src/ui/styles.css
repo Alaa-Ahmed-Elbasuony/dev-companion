@@ -591,6 +591,13 @@ body.popup {
 .popup-section p {
   margin: 6px 0 0;
 }
+.popup-section.auto-record {
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+.popup-section.auto-record .button-row {
+  margin-top: 6px;
+}
 .popup-footer {
   margin-top: 10px;
   border-top: 1px solid var(--border);

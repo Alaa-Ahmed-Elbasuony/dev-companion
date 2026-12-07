@@ -33,7 +33,7 @@ You can also start or stop recording from the **Dev Companion** panel in DevTool
 
 ### Auto-record (optional)
 
-To record while you browse, without clicking Record in each tab, open **Settings → Auto-record** and turn on **Record automatically while I browse**:
+To record while you browse, without clicking Record in each tab, use **Record automatically** at the bottom of the popup: **Always record this site** or **Record all sites** (the current tab starts recording right away, no reload needed). The same buttons then let you add, remove or exclude the current site, or turn auto-record off. For the full lists, click **Manage sites**, or open **Settings → Auto-record** and turn on **Record automatically while I browse**:
 
 - **Only these sites**: list the sites, one per line. `example.com` covers example.com and all of its subdomains (`*.example.com` means the same); `http://localhost:3000` covers exactly that origin, port included.
 - **All sites (except excluded ones)**: every http(s) page is recorded. This includes mail, banking and other accounts, so list what must never be recorded under **Never record**. Redaction rules still apply before anything is stored.
