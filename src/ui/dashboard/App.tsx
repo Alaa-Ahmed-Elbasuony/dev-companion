@@ -13,7 +13,7 @@ import { canRequestPermissions, requestPermissionAndStart, sendToWorker } from '
 import { useDataVersion, useSettings } from '../lib/hooks';
 import { VIEWS, useRoute } from '../lib/router';
 import type { View } from '../lib/router';
-import { useSessionData, useSessionMessages } from '../lib/session-data';
+import { useSelectedSession, useSessionMessages } from '../lib/session-data';
 import { ALL_SITE_DATA_KINDS, SITE_DATA_KINDS, clearSiteData } from '../lib/site-data';
 import type { SiteDataKind } from '../lib/site-data';
 import { SHORTCUT_HELP, useShortcuts } from '../lib/shortcuts';
@@ -64,9 +64,13 @@ export function App() {
   const version = useDataVersion();
   const [theme, setTheme] = useTheme();
   const [reloadKey, setReloadKey] = useState(0);
-  const [sessionId, setSessionId] = useState<string>(params.get('session') ?? '');
   const { route, navigate, setParams } = useRoute(embeddedTabId !== undefined ? 'network' : 'overview');
-  const data = useSessionData(sessionId, embeddedTabId, version, reloadKey);
+  const { sessionId, setSessionId, data } = useSelectedSession(
+    params.get('session') ?? '',
+    embeddedTabId,
+    version,
+    reloadKey,
+  );
   const configView = route.view === 'settings' || route.view === 'simulation';
   const messages = useSessionMessages(data.sessionId, !data.loading && !configView, version);
   const analysis = useAnalysis(data, settings, messages, !configView && route.view !== 'realtime');
@@ -89,10 +93,6 @@ export function App() {
   const targetTabId =
     embeddedTabId ?? rec?.tabId ?? (data.session && !data.session.endedAt ? data.session.tabId : undefined);
 
-  useEffect(() => {
-    if (data.sessionId && data.sessionId !== sessionId) setSessionId(data.sessionId);
-  }, [data.sessionId, sessionId]);
-
   const reload = useCallback(() => setReloadKey((k) => k + 1), []);
   const investigate = useCallback(
     (anchor: InvestigationAnchor) =>
@@ -104,7 +104,7 @@ export function App() {
       if (!data.entries.some((e) => e.id === id)) setSessionId('all');
       navigate('network', { id });
     },
-    [data.entries, navigate],
+    [data.entries, navigate, setSessionId],
   );
 
   // The target tab URL must be known before the click: permission prompts need a user gesture.
@@ -361,7 +361,7 @@ export function App() {
       <header className="app-header">
         <div className="brand">Dev Companion</div>
         <SessionPicker
-          value={data.sessionId}
+          value={sessionId || data.sessionId}
           sessions={data.sessions}
           onChange={setSessionId}
           onClose={closeSession}

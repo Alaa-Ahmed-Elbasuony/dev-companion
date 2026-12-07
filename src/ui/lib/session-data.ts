@@ -19,7 +19,10 @@ import { getStore, getTabState } from './extension';
 
 export interface SessionData {
   sessions: Session[];
+  /** The session these data belong to: the one asked for, or the default it resolved to. */
   sessionId: string;
+  /** What was asked for when these data were loaded ('' = no choice yet). */
+  requested?: string;
   session: Session | undefined;
   entries: NetworkEntry[];
   timeline: TimelineEvent[];
@@ -111,6 +114,7 @@ export function useSessionData(
         setData({
           sessions,
           sessionId: current,
+          requested: requestedSession,
           session,
           entries,
           timeline,
@@ -165,4 +169,26 @@ export function useSessionMessages(
     };
   }, [sessionId, enabled, version]);
   return messages;
+}
+
+/**
+ * The session shown in the dashboard and its data. With no choice (or a session
+ * that no longer exists) the data resolve to a default, which then becomes the
+ * choice. Only data loaded for the current choice may change it: data still on
+ * screen from the previous choice must never undo a new pick.
+ */
+export function useSelectedSession(
+  initial: string,
+  embeddedTabId: number | undefined,
+  version: number,
+  reloadKey: number,
+) {
+  const [sessionId, setSessionId] = useState(initial);
+  const data = useSessionData(sessionId, embeddedTabId, version, reloadKey);
+  useEffect(() => {
+    if (data.requested === sessionId && data.sessionId && data.sessionId !== sessionId) {
+      setSessionId(data.sessionId);
+    }
+  }, [data.requested, data.sessionId, sessionId]);
+  return { sessionId, setSessionId, data };
 }
